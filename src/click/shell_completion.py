@@ -302,7 +302,15 @@ class ShellComplete:
         completion.
         """
         args, incomplete = self.get_completion_args()
+        ctx = _resolve_context(self.cli, self.ctx_args, self.prog_name, args)
+        option_prefix = _option_value_prefix(ctx, incomplete)
         completions = self.get_completions(args, incomplete)
+
+        if option_prefix is not None:
+            completions = [
+                _prepend_completion_value(item, option_prefix) for item in completions
+            ]
+
         out = [self.format_completion(item) for item in completions]
         return "\n".join(out)
 
@@ -571,6 +579,33 @@ def _is_incomplete_option(ctx: Context, args: list[str], param: Parameter) -> bo
             break
 
     return last_option is not None and last_option in param.opts
+
+
+def _option_value_prefix(ctx: Context, incomplete: str) -> str | None:
+    if "=" not in incomplete or not _start_of_option(ctx, incomplete):
+        return None
+
+    name, _, _ = incomplete.partition("=")
+
+    for param in ctx.command.get_params(ctx):
+        if (
+            isinstance(param, Option)
+            and not param.is_flag
+            and not param.count
+            and name in [*param.opts, *param.secondary_opts]
+        ):
+            return f"{name}="
+
+    return None
+
+
+def _prepend_completion_value(item: CompletionItem, prefix: str) -> CompletionItem:
+    if item.type != "plain":
+        return item
+
+    return CompletionItem(
+        f"{prefix}{item.value}", type=item.type, help=item.help, **item._info
+    )
 
 
 def _resolve_context(
